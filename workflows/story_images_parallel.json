@@ -1,0 +1,333 @@
+{
+  "name": "story_images_parallel",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "story_images_parallel",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-image",
+      "name": "Webhook 接收",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "story_images_parallel"
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 解析输入数据\nimport json\nfrom datetime import datetime\n\n# 获取 webhook 数据\nbody = $input.all()[0].json.get('body', {})\n\n# 提取必要字段\nscenes = body.get('scenes', [])\ntask_id = body.get('task_id', f\"img_{int(datetime.now().timestamp())}\")\ncallback_url = body.get('callback_url', '')\n\n# 验证输入\nif not scenes:\n    raise Exception('scenes 参数为空')\n\nif not callback_url:\n    raise Exception('callback_url 参数为空')\n\n# 验证每个场景\nfor i, scene in enumerate(scenes):\n    if not scene.get('imagePrompt'):\n        raise Exception(f'场景 {i+1} 缺少 imagePrompt 字段')\n    if 'scene_index' not in scene:\n        scene['scene_index'] = i\n\n# 返回验证后的数据\nreturn {\n    'json': {\n        'scenes': scenes,\n        'task_id': task_id,\n        'callback_url': callback_url,\n        'total_scenes': len(scenes),\n        'start_time': datetime.now().isoformat()\n    }\n}"
+      },
+      "id": "parse-input",
+      "name": "解析输入",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 为每个场景分配 ComfyUI 节点（负载均衡）\nimport os\n\n# 从环境变量读取节点池\nnodes_str = os.environ.get('COMFYUI_IMAGE_NODES', '')\nif not nodes_str:\n    # 如果没有配置，使用默认的\n    nodes_str = os.environ.get('COMFYUI_URL', 'http://117.50.175.32:8188')\n\nnodes = [n.strip() for n in nodes_str.split(',') if n.strip()]\n\nif not nodes:\n    raise Exception('COMFYUI_IMAGE_NODES 环境变量未设置或为空')\n\nprint(f'可用节点: {nodes}')\nprint(f'节点数量: {len(nodes)}')\n\n# 获取输入数据\ninput_data = $input.all()[0].json\nscenes = input_data.get('scenes', [])\ntask_id = input_data.get('task_id')\ncallback_url = input_data.get('callback_url')\n\n# 为每个场景分配节点（轮询）\nscenes_with_nodes = []\nfor scene in scenes:\n    scene_index = scene.get('scene_index', 0)\n    comfyui_url = nodes[scene_index % len(nodes)]\n    \n    scenes_with_nodes.append({\n        **scene,\n        'comfyui_url': comfyui_url,\n        'task_id': task_id,\n        'callback_url': callback_url\n    })\n    print(f\"场景 {scene.get('id')} (index={scene_index}) 分配到: {comfyui_url}\")\n\n# 返回带节点的场景列表\nreturn scenes_with_nodes"
+      },
+      "id": "assign-nodes",
+      "name": "分配 ComfyUI 节点",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 2,
+        "options": {}
+      },
+      "id": "split-batches",
+      "name": "Split In Batches (并行)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/image/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"scenes\": [{{ $json }}],\n  \"task_id\": \"{{ $json.task_id }}\"\n}",
+        "options": {
+          "timeout": 30000,
+          "continueOnFail": true,
+          "maxTries": 3,
+          "waitBetweenTries": 5000
+        }
+      },
+      "id": "submit-image",
+      "name": "提交图像生成",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "amount": "=2",
+        "unit": "seconds"
+      },
+      "id": "wait-status",
+      "name": "等待 2 秒",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/image/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt_id\": \"{{ $json.scenes[0].prompt_id }}\",\n  \"comfyui_url\": \"{{ $json.scenes[0].comfyui_url }}\"\n}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "check-status",
+      "name": "检查图像状态",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-completed",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-completed",
+      "name": "是否完成？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 汇总所有场景的结果\nfrom datetime import datetime\nimport json\n\n# 收集所有输入\nall_inputs = $input.all()\n\n# 提取原始场景数据和结果\nscenes_results = []\ntask_id = None\ncallback_url = None\nstart_time = None\n\nfor item in all_inputs:\n    data = item.json\n    \n    # 提取任务信息\n    if 'task_id' in data and not task_id:\n        task_id = data.get('task_id')\n    if 'callback_url' in data and not callback_url:\n        callback_url = data.get('callback_url')\n    if 'start_time' in data and not start_time:\n        start_time = data.get('start_time')\n    \n    # 提取场景结果\n    if 'scenes' in data and isinstance(data['scenes'], list):\n        for scene in data['scenes']:\n            scenes_results.append({\n                'scene_id': scene.get('scene_id') or scene.get('id'),\n                'scene_index': scene.get('scene_index', 0),\n                'status': scene.get('status', 'unknown'),\n                'imageUrl': None,\n                'error': scene.get('error')\n            })\n    elif 'status' in data:\n        # 这是状态检查的结果\n        if data.get('status') == 'completed' and 'imageUrl' in data:\n            # 需要关联到对应的场景\n            scenes_results.append({\n                'imageUrl': data.get('imageUrl'),\n                'status': 'completed'\n            })\n\n# 按 scene_index 排序\nscenes_results.sort(key=lambda x: x.get('scene_index', 0))\n\n# 统计\ncompleted = sum(1 for s in scenes_results if s.get('status') == 'completed' and s.get('imageUrl'))\nfailed = sum(1 for s in scenes_results if s.get('status') in ['error', 'failed'] or (s.get('status') == 'completed' and not s.get('imageUrl')))\ntotal = len(scenes_results)\n\n# 计算总时间\nend_time = datetime.now()\nif start_time:\n    try:\n        start_dt = datetime.fromisoformat(start_time.replace('Z', '+00:00'))\n        total_time = (end_time - start_dt.replace(tzinfo=None)).total_seconds()\n    except:\n        total_time = 0\nelse:\n    total_time = 0\n\n# 判断总体状态\nif failed == 0:\n    status = 'completed'\nelif completed > 0:\n    status = 'completed_with_errors'\nelse:\n    status = 'failed'\n\n# 构建回调数据\nimages = []\nfor scene in scenes_results:\n    images.append({\n        'scene_id': scene.get('scene_id'),\n        'scene_index': scene.get('scene_index', 0),\n        'imageUrl': scene.get('imageUrl'),\n        'error': scene.get('error') if scene.get('error') else None\n    })\n\nresult = {\n    'status': status,\n    'task_id': task_id,\n    'images': images,\n    'stats': {\n        'total_scenes': total,\n        'completed_scenes': completed,\n        'failed_scenes': failed,\n        'total_time_seconds': round(total_time, 2)\n    }\n}\n\nif status == 'failed' and scenes_results and scenes_results[0].get('error'):\n    result['error'] = scenes_results[0].get('error')\n\nreturn {'json': result}"
+      },
+      "id": "summarize-results",
+      "name": "汇总结果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1850, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('解析输入').item.json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 10000,
+          "continueOnFail": true
+        }
+      },
+      "id": "callback",
+      "name": "回调后端",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2050, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "返回响应",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2250, 300]
+    }
+  ],
+  "connections": {
+    "Webhook 接收": {
+      "main": [
+        [
+          {
+            "node": "解析输入",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "解析输入": {
+      "main": [
+        [
+          {
+            "node": "分配 ComfyUI 节点",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "分配 ComfyUI 节点": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches (并行)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches (并行)": {
+      "main": [
+        [
+          {
+            "node": "提交图像生成",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "汇总结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提交图像生成": {
+      "main": [
+        [
+          {
+            "node": "等待 2 秒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "等待 2 秒": {
+      "main": [
+        [
+          {
+            "node": "检查图像状态",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "检查图像状态": {
+      "main": [
+        [
+          {
+            "node": "是否完成？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "是否完成？": {
+      "main": [
+        [
+          {
+            "node": "汇总结果",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "等待 2 秒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "汇总结果": {
+      "main": [
+        [
+          {
+            "node": "回调后端",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "回调后端": {
+      "main": [
+        [
+          {
+            "node": "返回响应",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-11-23T00:00:00.000Z",
+  "versionId": "1"
+}
+

@@ -1,0 +1,537 @@
+{
+  "name": "story_final_v3_parallel",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "story_final_v2",
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-video",
+      "name": "Webhook 接收",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 400],
+      "webhookId": "story_final_v2"
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 解析输入数据\nimport json\nfrom datetime import datetime\n\n# 获取 webhook 数据\nbody = $input.all()[0].json.get('body', {})\n\n# 提取 scenes 数据\nscenes = body.get('scenes', [])\ntask_id = body.get('task_id') or body.get('taskId', f\"video_{int(datetime.now().timestamp())}\")\noriginal_story = body.get('original_story', '')\ncallback_url = body.get('callback_url', '')\n\n# 验证输入\nif not scenes:\n    raise Exception('scenes 参数为空')\n\n# 为每个场景添加 scene_index（如果不存在）\nfor i, scene in enumerate(scenes):\n    if 'scene_index' not in scene:\n        scene['scene_index'] = i\n\n# 返回验证后的数据\nreturn {\n    'json': {\n        'scenes': scenes,\n        'task_id': task_id,\n        'original_story': original_story,\n        'callback_url': callback_url,\n        'total_scenes': len(scenes),\n        'start_time': datetime.now().isoformat()\n    }\n}"
+      },
+      "id": "parse-input-video",
+      "name": "解析输入",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 为每个场景分配 ComfyUI 节点（负载均衡）\nimport os\n\n# 从环境变量读取视频生成节点池\nnodes_str = os.environ.get('COMFYUI_VIDEO_NODES', '')\nif not nodes_str:\n    # 如果没有配置，使用默认的\n    nodes_str = os.environ.get('COMFYUI_URL', 'http://117.50.175.32:8188')\n\nnodes = [n.strip() for n in nodes_str.split(',') if n.strip()]\n\nif not nodes:\n    raise Exception('COMFYUI_VIDEO_NODES 环境变量未设置或为空')\n\nprint(f'可用视频节点: {nodes}')\nprint(f'节点数量: {len(nodes)}')\n\n# 获取输入数据\ninput_data = $input.all()[0].json\nscenes = input_data.get('scenes', [])\ntask_id = input_data.get('task_id')\noriginal_story = input_data.get('original_story')\ncallback_url = input_data.get('callback_url')\n\n# 为每个场景分配节点（轮询）\nscenes_with_nodes = []\nfor scene in scenes:\n    scene_index = scene.get('scene_index', 0)\n    comfyui_url = nodes[scene_index % len(nodes)]\n    \n    scenes_with_nodes.append({\n        **scene,\n        'comfyui_url': comfyui_url,\n        'task_id': task_id,\n        'original_story': original_story,\n        'callback_url': callback_url\n    })\n    print(f\"场景 {scene.get('scene_id')} (index={scene_index}) 分配到: {comfyui_url}\")\n\n# 返回带节点的场景列表\nreturn scenes_with_nodes"
+      },
+      "id": "assign-nodes-video",
+      "name": "分配 ComfyUI 节点（视频）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "batchSize": 2,
+        "options": {}
+      },
+      "id": "split-batches-video",
+      "name": "Split In Batches (并行)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 2,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/audio/speech",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"input\": \"{{ $json.audio_script }}\",\n  \"sync\": false\n}",
+        "options": {
+          "timeout": 60000,
+          "continueOnFail": true,
+          "maxTries": 3
+        }
+      },
+      "id": "submit-audio",
+      "name": "提交音频生成",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/video/submit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt\": \"{{ $json.video_prompt }}\",\n  \"duration\": {{ $json.duration }},\n  \"sync\": false\n}",
+        "options": {
+          "timeout": 60000,
+          "continueOnFail": true,
+          "maxTries": 3
+        }
+      },
+      "id": "submit-video",
+      "name": "提交视频生成",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1050, 500]
+    },
+    {
+      "parameters": {
+        "numberInputs": 2
+      },
+      "id": "merge-audio-video",
+      "name": "合并音频视频",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 准备等待音频和视频生成完成\nimport json\nfrom datetime import datetime\n\nall_inputs = $input.all()\n\n# 分离音频和视频响应\naudio_prompt_id = None\nvideo_prompt_id = None\nscene_data = None\n\nfor item in all_inputs:\n    data = item.json\n    \n    if 'prompt_id' in data and 'audio' in str(data).lower():\n        audio_prompt_id = data.get('prompt_id')\n    elif 'prompt_id' in data and 'video' in str(data).lower():\n        video_prompt_id = data.get('prompt_id')\n    elif 'scene_id' in data:\n        scene_data = data\n\n# 如果找不到 scene_data，从第一个输入获取\nif scene_data is None and all_inputs:\n    scene_data = all_inputs[0].json\n\nif scene_data is None:\n    raise Exception('未找到场景数据')\n\n# 准备等待数据\nwait_data = {\n    'audio_prompt_id': audio_prompt_id,\n    'video_prompt_id': video_prompt_id,\n    'scene_id': scene_data.get('scene_id', 0),\n    'scene_index': scene_data.get('scene_index', 0),\n    'duration': scene_data.get('duration', 6),\n    'audio_script': scene_data.get('audio_script', ''),\n    'subtitle': scene_data.get('subtitle', ''),\n    'video_prompt': scene_data.get('video_prompt', ''),\n    'comfyui_url': scene_data.get('comfyui_url', 'http://comfyui_api:8001'),\n    'task_id': scene_data.get('task_id'),\n    'audio_ready': False,\n    'video_ready': False,\n    'max_retries': 40,\n    'current_retry': 0\n}\n\nreturn {'json': wait_data}"
+      },
+      "id": "prepare-wait",
+      "name": "准备等待数据",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1450, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/audio/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"request_id\": \"{{ $json.audio_prompt_id }}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "check-audio-status",
+      "name": "检查音频状态",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/video/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"request_id\": \"{{ $json.video_prompt_id }}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "check-video-status",
+      "name": "检查视频状态",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1650, 500]
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "merge-status",
+      "name": "合并状态检查",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1850, 400]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 检查音频和视频状态\nimport json\nfrom datetime import datetime\n\nall_inputs = $input.all()\n\naudio_status = None\nvideo_status = None\nscene_data = None\n\nfor item in all_inputs:\n    data = item.json\n    \n    if 'status' in data and ('audio_data' in str(data) or 'audio_url' in str(data)):\n        audio_status = data\n    elif 'status' in data and ('video_data' in str(data) or 'video_url' in str(data) or 'results' in str(data)):\n        video_status = data\n    elif 'scene_id' in data:\n        scene_data = data\n\nif scene_data is None and all_inputs:\n    scene_data = all_inputs[0].json\n\nif scene_data is None:\n    raise Exception('未找到场景数据')\n\naudio_completed = False\nvideo_completed = False\n\naudio_url = None\nvideo_url = None\n\nif audio_status:\n    audio_completed = audio_status.get('status') in ['success', 'completed', 'Succeed']\n    audio_url = audio_status.get('audio_url')\n\nif video_status:\n    video_completed = video_status.get('status') in ['success', 'completed', 'Succeed']\n    if not video_url and 'results' in video_status:\n        results = video_status.get('results', {})\n        if 'videos' in results and results['videos']:\n            video_url = results['videos'][0].get('url', '')\n\ncurrent_retry = scene_data.get('current_retry', 0)\nmax_retries = scene_data.get('max_retries', 40)\n\nif audio_completed and video_completed:\n    # 准备融合\n    return {\n        'json': {\n            **scene_data,\n            'audio_url': audio_url,\n            'video_url': video_url,\n            'audio_ready': True,\n            'video_ready': True,\n            'ready_for_fusion': True\n        }\n    }\nelif current_retry < max_retries:\n    # 继续等待\n    return {\n        'json': {\n            **scene_data,\n            'current_retry': current_retry + 1,\n            'audio_ready': audio_completed,\n            'video_ready': video_completed,\n            'ready_for_fusion': False\n        }\n    }\nelse:\n    raise Exception(f'生成超时: {max_retries} 次重试后仍未完成')"
+      },
+      "id": "process-status",
+      "name": "处理状态",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2050, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "check-ready",
+              "leftValue": "={{ $json.ready_for_fusion }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-ready",
+      "name": "是否准备融合？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2250, 400]
+    },
+    {
+      "parameters": {
+        "amount": "=30",
+        "unit": "seconds"
+      },
+      "id": "wait-retry",
+      "name": "等待重试",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [2250, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://fusion_api:8002/api/fusion",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"audio_url\": \"{{ $json.audio_url }}\",\n  \"video_url\": \"{{ $json.video_url }}\",\n  \"subtitle\": \"{{ $json.subtitle }}\",\n  \"scene_id\": {{ $json.scene_id }},\n  \"duration\": {{ $json.duration }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "submit-fusion",
+      "name": "提交融合任务",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2450, 400]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 收集所有分镜的处理结果\nfrom datetime import datetime\n\nall_results = $input.all()\n\nfusion_video_urls = []\nscene_ids = []\ntask_id = None\nstart_time = None\n\nfor item in all_results:\n    data = item.json\n    \n    if 'task_id' in data and not task_id:\n        task_id = data.get('task_id')\n    if 'start_time' in data and not start_time:\n        start_time = data.get('start_time')\n    \n    # 收集融合后的视频 URL\n    if 'task_id' in data and 'scene_id' in data:\n        # 这是融合任务的响应\n        scene_id = data.get('scene_id')\n        fusion_url = f\"http://fusion_api:8002/api/fusion/download/{data.get('task_id')}\"\n        fusion_video_urls.append(fusion_url)\n        scene_ids.append(scene_id)\n\n# 按 scene_id 排序\nsorted_data = sorted(zip(scene_ids, fusion_video_urls))\nfusion_video_urls = [url for _, url in sorted_data]\n\n# 计算总时间\nend_time = datetime.now()\ntotal_time = 0\nif start_time:\n    try:\n        start_dt = datetime.fromisoformat(start_time.replace('Z', '+00:00'))\n        total_time = (end_time - start_dt.replace(tzinfo=None)).total_seconds()\n    except:\n        total_time = 0\n\nreturn {\n    'json': {\n        'task_id': task_id,\n        'fusion_video_urls': fusion_video_urls,\n        'total_scenes': len(fusion_video_urls),\n        'total_time_seconds': round(total_time, 2)\n    }\n}"
+      },
+      "id": "collect-results",
+      "name": "收集融合结果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2650, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://comfyui_api:8001/api/video/merge",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"video_urls\": {{ JSON.stringify($json.fusion_video_urls) }},\n  \"output_filename\": \"final_story_video_{{$json.task_id}}\"\n}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "merge-final-video",
+      "name": "合并最终视频",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2850, 400]
+    },
+    {
+      "parameters": {
+        "language": "python",
+        "pythonCode": "# 汇总统计信息\nfrom datetime import datetime\n\nall_inputs = $input.all()\n\n# 获取最终视频 URL 和任务信息\nfinal_video_url = None\ntask_id = None\nfusion_video_urls = []\nstart_time = None\n\nfor item in all_inputs:\n    data = item.json\n    \n    if 'videoUrl' in data or 'video_url' in data:\n        final_video_url = data.get('videoUrl') or data.get('video_url')\n    if 'task_id' in data:\n        task_id = data.get('task_id')\n    if 'fusion_video_urls' in data:\n        fusion_video_urls = data.get('fusion_video_urls', [])\n    if 'start_time' in data:\n        start_time = data.get('start_time')\n\n# 计算总时间\nend_time = datetime.now()\ntotal_time = 0\nif start_time:\n    try:\n        start_dt = datetime.fromisoformat(start_time.replace('Z', '+00:00'))\n        total_time = (end_time - start_dt.replace(tzinfo=None)).total_seconds()\n    except:\n        total_time = 0\n\n# 统计场景数\ncompleted_scenes = len(fusion_video_urls)\n\nresult = {\n    'status': 'completed',\n    'task_id': task_id,\n    'videoUrl': final_video_url,\n    'stats': {\n        'total_scenes': completed_scenes,\n        'completed_scenes': completed_scenes,\n        'failed_scenes': 0,\n        'total_time_seconds': round(total_time, 2)\n    }\n}\n\nreturn {'json': result}"
+      },
+      "id": "summarize-stats",
+      "name": "汇总统计",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3050, 400]
+    }
+  ],
+  "connections": {
+    "Webhook 接收": {
+      "main": [
+        [
+          {
+            "node": "解析输入",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "解析输入": {
+      "main": [
+        [
+          {
+            "node": "分配 ComfyUI 节点（视频）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "分配 ComfyUI 节点（视频）": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches (并行)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches (并行)": {
+      "main": [
+        [
+          {
+            "node": "提交音频生成",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "提交视频生成",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "收集融合结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提交音频生成": {
+      "main": [
+        [
+          {
+            "node": "合并音频视频",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提交视频生成": {
+      "main": [
+        [
+          {
+            "node": "合并音频视频",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "合并音频视频": {
+      "main": [
+        [
+          {
+            "node": "准备等待数据",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "准备等待数据": {
+      "main": [
+        [
+          {
+            "node": "检查音频状态",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "检查视频状态",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "合并状态检查",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "检查音频状态": {
+      "main": [
+        [
+          {
+            "node": "合并状态检查",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "检查视频状态": {
+      "main": [
+        [
+          {
+            "node": "合并状态检查",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "合并状态检查": {
+      "main": [
+        [
+          {
+            "node": "处理状态",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "处理状态": {
+      "main": [
+        [
+          {
+            "node": "是否准备融合？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "是否准备融合？": {
+      "main": [
+        [
+          {
+            "node": "提交融合任务",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "等待重试",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "等待重试": {
+      "main": [
+        [
+          {
+            "node": "准备等待数据",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提交融合任务": {
+      "main": [
+        [
+          {
+            "node": "收集融合结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "收集融合结果": {
+      "main": [
+        [
+          {
+            "node": "合并最终视频",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "合并最终视频": {
+      "main": [
+        [
+          {
+            "node": "汇总统计",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2025-11-23T00:00:00.000Z",
+  "versionId": "1"
+}
+
