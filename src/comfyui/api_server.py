@@ -1229,6 +1229,183 @@ def serve_output_file(filename):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+@app.route('/api/image/generate', methods=['POST'])
+def generate_image():
+    """
+    图像生成API - 支持并行处理
+    接收场景数组，返回任务ID
+    """
+    try:
+        data = request.get_json()
+        scenes = data.get('scenes', [])
+        task_id = data.get('task_id', f"img_{int(time.time())}_{uuid.uuid4().hex[:8]}")
+        callback_url = data.get('callback_url')
+        
+        if not scenes:
+            return jsonify({
+                "status": "error",
+                "message": "scenes 参数为空"
+            }), 400
+        
+        # 加载图像工作流
+        image_workflow_path = os.getenv("IMAGE_WORKFLOW_PATH", "/app/workflowv2/flux_dev_full_text_to_image.json")
+        
+        try:
+            with open(image_workflow_path, 'r', encoding='utf-8') as f:
+                base_workflow = json.load(f)
+        except Exception as e:
+            return jsonify({
+                "status": "error",
+                "message": f"加载工作流失败: {str(e)}"
+            }), 500
+        
+        # 从环境变量读取 ComfyUI 节点池
+        from src.utils.load_balancer import get_image_load_balancer
+        
+        try:
+            load_balancer = get_image_load_balancer()
+        except Exception as e:
+            return jsonify({
+                "status": "error",
+                "message": f"初始化负载均衡器失败: {str(e)}"
+            }), 500
+        
+        # 为每个场景分配节点并提交任务
+        results = []
+        for scene in scenes:
+            scene_id = scene.get('id') or scene.get('scene_id', 0)
+            scene_index = scene.get('scene_index', 0)
+            image_prompt = scene.get('imagePrompt', '')
+            
+            if not image_prompt:
+                results.append({
+                    "scene_id": scene_id,
+                    "scene_index": scene_index,
+                    "status": "error",
+                    "error": "imagePrompt 为空"
+                })
+                continue
+            
+            # 选择 ComfyUI 节点（轮询）
+            comfyui_url = load_balancer.get_node(scene_index)
+            
+            # 更新工作流中的提示词
+            workflow = json.loads(json.dumps(base_workflow))
+            # 假设节点41是CLIP文本编码节点
+            if '41' in workflow and 'inputs' in workflow['41']:
+                workflow['41']['inputs']['clip_l'] = image_prompt
+            
+            # 提交到 ComfyUI
+            try:
+                response = requests.post(
+                    f"{comfyui_url}/prompt",
+                    json={"prompt": workflow},
+                    timeout=30
+                )
+                
+                if response.status_code == 200:
+                    prompt_id = response.json().get('prompt_id')
+                    results.append({
+                        "scene_id": scene_id,
+                        "scene_index": scene_index,
+                        "status": "processing",
+                        "prompt_id": prompt_id,
+                        "comfyui_url": comfyui_url
+                    })
+                else:
+                    results.append({
+                        "scene_id": scene_id,
+                        "scene_index": scene_index,
+                        "status": "error",
+                        "error": f"提交失败: {response.status_code}"
+                    })
+            except Exception as e:
+                results.append({
+                    "scene_id": scene_id,
+                    "scene_index": scene_index,
+                    "status": "error",
+                    "error": str(e)
+                })
+        
+        return jsonify({
+            "status": "processing",
+            "task_id": task_id,
+            "scenes": results,
+            "message": f"已提交 {len(results)} 个图像生成任务"
+        })
+        
+    except Exception as e:
+        print(f"图像生成异常: {e}", file=sys.stderr)
+        traceback.print_exc()
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 500
+
+@app.route('/api/image/status', methods=['POST'])
+def check_image_status():
+    """检查图像生成状态"""
+    try:
+        data = request.get_json()
+        prompt_id = data.get('prompt_id')
+        comfyui_url = data.get('comfyui_url', COMFYUI_URL)
+        
+        if not prompt_id:
+            return jsonify({
+                "status": "error",
+                "message": "prompt_id 参数缺失"
+            }), 400
+        
+        # 查询 ComfyUI 状态
+        response = requests.get(f"{comfyui_url}/history/{prompt_id}", timeout=10)
+        
+        if response.status_code != 200:
+            return jsonify({
+                "status": "error",
+                "message": f"查询失败: {response.status_code}"
+            }), response.status_code
+        
+        history = response.json()
+        
+        if prompt_id not in history:
+            return jsonify({
+                "status": "processing",
+                "message": "任务处理中"
+            })
+        
+        task_info = history[prompt_id]
+        
+        # 检查是否完成
+        if task_info.get('status', {}).get('completed', False):
+            # 提取图像文件名
+            outputs = task_info.get('outputs', {})
+            image_url = None
+            
+            for node_id, node_output in outputs.items():
+                if 'images' in node_output and node_output['images']:
+                    filename = node_output['images'][0].get('filename')
+                    if filename:
+                        image_url = f"{PUBLIC_API_BASE_URL}/output/{filename}"
+                        break
+            
+            return jsonify({
+                "status": "completed",
+                "imageUrl": image_url,
+                "prompt_id": prompt_id
+            })
+        else:
+            return jsonify({
+                "status": "processing",
+                "message": "任务处理中"
+            })
+            
+    except Exception as e:
+        print(f"检查图像状态异常: {e}", file=sys.stderr)
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 500
+
 if __name__ == '__main__':
     print("🚀 启动ComfyUI API服务器", file=sys.stderr)
     print(f"📋 ComfyUI地址: {COMFYUI_URL}", file=sys.stderr)

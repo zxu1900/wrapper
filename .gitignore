@@ -28,7 +28,10 @@ temp/
 # OS
 .DS_Store
 Thumbs.db
-._*  # macOS resource fork files
+# macOS resource fork files
+._*
+**/._*
+.*~  # macOS 临时文件
 
 # Docker
 *.tar.gz

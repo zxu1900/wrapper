@@ -15,6 +15,9 @@ services:
       - N8N_PUBLIC_API_DISABLED=false
       - WEBHOOK_URL=http://49.235.210.6:5678/
       - GENERIC_TIMEZONE=Asia/Shanghai
+      # 并行处理配置 - ComfyUI节点池（逗号分隔）
+      - COMFYUI_IMAGE_NODES=${COMFYUI_IMAGE_NODES:-http://117.50.175.32:8188}
+      - COMFYUI_VIDEO_NODES=${COMFYUI_VIDEO_NODES:-http://117.50.175.32:8188}
     networks:
       - n8n_network
 
@@ -40,6 +43,8 @@ services:
       - N8N_STORY_WORKFLOW_NAME=story_final_from_scenes
       - FUSION_PUBLIC_BASE_URL=http://49.235.210.6:8002
       - VIDEO_WORKFLOW_PATH=/app/workflowv2/video_storyv2.json
+      # 图像生成workflow路径
+      - IMAGE_WORKFLOW_PATH=/app/workflowv2/flux_dev_full_text_to_image.json
     networks:
       - n8n_network
 
