@@ -1,0 +1,50 @@
+{
+    "1": {
+        "inputs": {
+            "audio_file": "input/test_audio.mp3",
+            "seek_seconds": 0,
+            "duration": 0
+        },
+        "class_type": "VHS_LoadAudio",
+        "_meta": {
+            "title": "Load Audio"
+        }
+    },
+    "2": {
+        "inputs": {
+            "filename_prefix": "n8naudio",
+            "quality": "V0",
+            "audioUI": "",
+            "audio": ["3", 0]
+        },
+        "class_type": "SaveAudioMP3",
+        "_meta": {
+            "title": "Save Audio (MP3)"
+        }
+    },
+    "3": {
+        "inputs": {
+            "text": "",
+            "model_version": "Index-TTS",
+            "language": "auto",
+            "speed": 1.0,
+            "seed": 42, 
+            "temperature": 0.7,
+            "top_p": 0.9,
+            "top_k": 50,
+            "repetition_penalty": 1.1,
+            "length_penalty": 1.0,
+            "num_beams": 1,
+            "max_mel_tokens": 500,
+            "sentence_split": "auto",
+            "speak_and_recognation": {
+                "__value__": [false, true]
+            },
+            "reference_audio": ["1", 0]
+        },
+        "class_type": "IndexTTSNode",
+        "_meta": {
+            "title": "Index TTS"
+        }
+    }
+}

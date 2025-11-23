@@ -1,0 +1,14 @@
+# Core dependencies
+requests>=2.32.0
+flask>=3.1.0
+python-dotenv>=1.0.0
+
+# Video/Audio processing
+opencv-python>=4.8.0
+moviepy>=1.0.3
+Pillow>=10.0.0
+
+# Development (optional)
+# pytest>=7.0.0
+# black>=23.0.0
+# flake8>=6.0.0

@@ -1,0 +1,9 @@
+FROM n8n_video-fusion_api:base
+
+WORKDIR /app
+
+COPY src/fusion/fusion_server.py /app/fusion_server.py
+COPY src/fusion/video_processor.py /app/video_processor.py
+COPY src/config.py /app/config.py
+
+CMD ["python", "fusion_server.py"]

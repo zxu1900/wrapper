@@ -1,0 +1,8 @@
+我们现在执行workflow需要启动至少两个服务，如果是本地测试的话要3个服务，还需要启动comfyui
+请帮我写一个docker compose，我想法依赖的服务都整合起来，
+1. n8n: 相关信息如下，启动方式 ：docker run -it --rm --name n8n -p 5678:5678 -v n8n_data:/home/node/.n8n 64af06098364
+REPOSITORY                                                     TAG       IMAGE ID       CREATED       SIZE
+swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/n8nio/n8n   1.110.1   64af06098364   10 days ago   1.64GB
+2. comfyui的fusion服务的wrapper: 启动方式./start_local_api.sh
+3. comfyui的镜像, 
+swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/pytorch/pytorch   2.8.0-cuda12.9-cudnn9-devel   cf5aa3f7045a   5 weeks ago   29.1GB

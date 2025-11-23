@@ -1,0 +1,81 @@
+# ComfyUI Docker镜像，基于现有镜像添加必要依赖
+FROM comfyui:latest
+
+# 切换到root用户安装系统依赖
+USER root
+
+# 添加NVIDIA软件源
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    software-properties-common \
+    && wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb \
+    && dpkg -i cuda-keyring_1.1-1_all.deb \
+    && apt-get update
+
+# 安装OpenGL和图形库依赖
+RUN apt-get install -y --allow-change-held-packages \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    libgomp1 \
+    libgtk-3-0 \
+    libavcodec-dev \
+    libavformat-dev \
+    libswscale-dev \
+    libv4l-dev \
+    libxvidcore-dev \
+    libx264-dev \
+    libatlas-base-dev \
+    gfortran \
+    ffmpeg \
+    sox \
+    libnccl2 \
+    libnccl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# 先安装 silentcipher 及其依赖
+RUN pip install --no-cache-dir \
+    torch==2.0.0 \
+    torchvision==0.15.1 \
+    torchaudio==2.0.0 \
+    --index-url https://download.pytorch.org/whl/cu117 \
+    && pip install --no-cache-dir \
+    silentcipher \
+    && pip install --no-cache-dir \
+    opencv-python-headless \
+    opencv-contrib-python-headless \
+    imageio \
+    imageio-ffmpeg \
+    moviepy \
+    pandas \
+    deepdiff \
+    scikit-image \
+    matplotlib \
+    blend-modes \
+    segment-anything \
+    toml \
+    pydub \
+    sox \
+    ultralytics \
+    gitpython \
+    wget \
+    segment-anything \
+    toml
+
+# 然后升级到最新版本的 PyTorch
+RUN pip install --no-cache-dir \
+    torch==2.8.0 \
+    torchvision==0.23.0 \
+    torchaudio==2.8.0 \
+    --index-url https://download.pytorch.org/whl/cu128
+
+# 设置工作目录
+WORKDIR /workspace/ComfyUI
+
+# 暴露端口
+EXPOSE 8188
+
+# 默认启动命令
+CMD ["python", "main.py", "--dont-print-server", "--listen", "0.0.0.0", "--lowvram"] 

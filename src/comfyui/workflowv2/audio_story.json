@@ -1,0 +1,59 @@
+{
+  "1": {
+    "inputs": {
+      "audio_file": "input/test_audio.mp3",
+      "seek_seconds": 0,
+      "duration": 0
+    },
+    "class_type": "VHS_LoadAudio",
+    "_meta": {
+      "title": "Load Audio"
+    }
+  },
+  "2": {
+    "inputs": {
+      "filename_prefix": "audio/ComfyUI",
+      "quality": "V0",
+      "audioUI": "",
+      "audio": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "SaveAudioMP3",
+    "_meta": {
+      "title": "Save Audio (MP3)"
+    }
+  },
+  "3": {
+    "inputs": {
+      "text": "小马想过河去城里玩，碰到了一条大河，他不知道深浅，在河边很迷茫。",
+      "model_version": "Index-TTS",
+      "language": "auto",
+      "speed": 1,
+      "seed": 1991788746,
+      "temperature": 1,
+      "top_p": 0.8,
+      "top_k": 30,
+      "repetition_penalty": 10,
+      "length_penalty": 0,
+      "num_beams": 3,
+      "max_mel_tokens": 600,
+      "sentence_split": "auto",
+      "speak_and_recognation": {
+        "__value__": [
+          false,
+          true
+        ]
+      },
+      "reference_audio": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "IndexTTSNode",
+    "_meta": {
+      "title": "Index TTS"
+    }
+  }
+}

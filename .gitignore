@@ -1,0 +1,40 @@
+# 环境变量文件
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+
+# 输出文件
+output/
+temp/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+._*  # macOS resource fork files
+
+# Docker
+*.tar.gz
+
+# 备份文件
+*.bak
+*.backup
+*.orig
+

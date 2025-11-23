@@ -1,0 +1,41 @@
+# 重要文件清单 - 需要复制到新机器
+
+## 🔑 核心配置文件
+n8n.json
+prompt.json
+response.json
+
+## 🚀 API测试文件
+test_siliconflow_api.py
+test_n8n_api.py
+test_parallel_workflow.py
+test_existing_workflow.py
+
+## 📊 调试和监控文件
+check_execution.py
+check_latest_execution.py
+
+## 🔧 工作流配置文件
+n8n_workflow_simple_merge.json
+n8n_workflow_with_loop_direct_key.json
+n8n_workflow_2_scenes_debug.json
+
+## 🎬 多媒体处理文件
+fusion_api_server.py
+test_video_fusion.py
+
+## 📋 项目文档
+WORK_SUMMARY.md
+migrate_to_new_machine.py
+ESSENTIAL_FILES.txt
+
+## 🔑 API密钥（需要在新机器上通过环境变量设置，不要硬编码）
+# 请使用环境变量：
+# export SILI_FLOW_API_KEY="your-siliconflow-api-key-here"
+# export DEEPSEEK_API_KEY="your-deepseek-api-key-here"
+# export N8N_API_KEY="your-n8n-api-key-here"
+
+## 🐳 Docker命令（使用环境变量）
+# docker run -d --name n8n-with-env -p 5678:5678 -e SILI_FLOW_API_KEY="${SILI_FLOW_API_KEY}" n8nio/n8n
+
+

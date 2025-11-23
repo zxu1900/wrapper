@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # n8n工作流服务
+  n8n:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/n8nio/n8n:1.110.1
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    environment:
+      - N8N_HOST=0.0.0.0
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      - WEBHOOK_URL=http://localhost:5678/
+    networks:
+      - n8n_network
+
+  # ComfyUI服务（使用旧版GPU配置）
+  comfyui:
+    image: comfyui:latest
+    container_name: comfyui
+    restart: unless-stopped
+    ports:
+      - "8188:8188"
+    volumes:
+      - /home/frankyxu/Code/ComfyUI/models:/app/models
+      - /home/frankyxu/Code/ComfyUI/output:/app/output
+      - /home/frankyxu/Code/ComfyUI/input:/app/input
+      - /home/frankyxu/Code/ComfyUI/user:/app/user
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    # 使用旧版runtime配置
+    runtime: nvidia
+    command: ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188"]
+    networks:
+      - n8n_network
+
+  # ComfyUI API包装器服务
+  comfyui_api:
+    build:
+      context: .
+      dockerfile: Dockerfile.comfyui_api
+    container_name: comfyui_api
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./output:/app/output
+      - ./src/comfyui:/app/comfyui
+    environment:
+      - COMFYUI_URL=http://comfyui:8188
+      - FLASK_ENV=production
+    depends_on:
+      - comfyui
+    networks:
+      - n8n_network
+
+  # 视频融合服务
+  fusion_api:
+    build:
+      context: .
+      dockerfile: Dockerfile.fusion_api
+    container_name: fusion_api
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./output:/app/output
+    environment:
+      - FLASK_ENV=production
+    networks:
+      - n8n_network
+
+volumes:
+  n8n_data:
+    external: true
+
+networks:
+  n8n_network:
+    driver: bridge 

@@ -1,0 +1,36 @@
+services:
+  # ComfyUI服务（单独测试用）
+  comfyui:
+    image: comfyui:latest
+    container_name: comfyui_test
+    restart: unless-stopped
+    ports:
+      - "8188:8188"  # ComfyUI Web UI端口
+    volumes:
+      # 映射宿主机的模型目录到容器内ComfyUI的models目录
+      - /home/frankyxu/Code/ComfyUI/models:/workspace/ComfyUI/models:ro  # 只读，防止意外修改
+      # 映射输出目录
+      - /home/frankyxu/Code/ComfyUI/output:/workspace/ComfyUI/output
+      # 映射输入目录
+      - /home/frankyxu/Code/ComfyUI/input:/workspace/ComfyUI/input
+      # 映射用户配置目录
+      - /home/frankyxu/Code/ComfyUI/user:/workspace/ComfyUI/user
+      # 映射自定义节点目录（如果存在）
+      #- /home/frankyxu/Code/ComfyUI/custom_nodes:/workspace/ComfyUI/custom_nodes:ro  # 只读
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - PYTHONPATH=/workspace/ComfyUI
+    runtime: nvidia  # 使用nvidia runtime
+    working_dir: /workspace/ComfyUI
+    command: ["python", "main.py", "--dont-print-server", "--listen", "0.0.0.0", "--lowvram"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8188/system_stats"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  default:
+    driver: bridge 

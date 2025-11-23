@@ -1,0 +1,68 @@
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    environment:
+      - N8N_SECURE_COOKIE=false
+      - N8N_PROTOCOL=http
+      - N8N_HOST=49.235.210.6
+      - N8N_PORT=5678
+      - N8N_PUBLIC_API_DISABLED=false
+      - WEBHOOK_URL=http://49.235.210.6:5678/
+      - GENERIC_TIMEZONE=Asia/Shanghai
+    networks:
+      - n8n_network
+
+  comfyui_api:
+    build:
+      context: .
+      dockerfile: Dockerfile.comfyui_api
+    image: n8n_video-comfyui_api:latest
+    container_name: comfyui_api
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./output:/app/output
+      - ./src/comfyui/workflowv2:/app/workflowv2:ro
+    environment:
+      - COMFYUI_URL=http://117.50.175.32:8188
+      - PUBLIC_API_BASE_URL=http://49.235.210.6:8001
+      - OUTPUT_DIR=/app/output
+      - N8N_BASE_URL=http://n8n:5678
+      - N8N_STORY_WEBHOOK_URL=http://n8n:5678/webhook/story_final_v2
+      - N8N_API_KEY=${N8N_API_KEY}
+      - N8N_STORY_WORKFLOW_NAME=story_final_from_scenes
+      - FUSION_PUBLIC_BASE_URL=http://49.235.210.6:8002
+      - VIDEO_WORKFLOW_PATH=/app/workflowv2/video_storyv2.json
+    networks:
+      - n8n_network
+
+  fusion_api:
+    build:
+      context: .
+      dockerfile: Dockerfile.fusion_api
+    image: n8n_video-fusion_api:latest
+    container_name: fusion_api
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./output:/app/output
+    environment:
+      - OUTPUT_DIR=/app/output
+    networks:
+      - n8n_network
+
+volumes:
+  n8n_data:
+    external: true
+
+networks:
+  n8n_network:
+    driver: bridge

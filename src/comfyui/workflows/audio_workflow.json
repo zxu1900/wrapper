@@ -1,0 +1,52 @@
+{
+  "1": {
+    "inputs": {
+      "audio": "/root/ComfyUI/custom_nodes/ComfyUI-Index-TTS/TimbreModel/纳西妲.mp3",
+      "sample_rate": 24000
+    },
+    "class_type": "LoadAudio",
+    "_meta": {
+      "title": "Load Audio - 参考音频"
+    }
+  },
+  "2": {
+    "inputs": {
+      "text": "小马想过河去城里玩，碰到了一条大河，他不知道深浅，在河边很迷茫。",
+      "reference_audio": [
+        "1",
+        0
+      ],
+      "model_version": "Index-TTS",
+      "language": "auto",
+      "speed": 1.0,
+      "seed": 42,
+      "temperature": 1.0,
+      "top_p": 0.8,
+      "top_k": 30,
+      "repetition_penalty": 10.0,
+      "length_penalty": 0.0,
+      "num_beams": 3,
+      "max_mel_tokens": 600,
+      "sentence_split": "auto"
+    },
+    "class_type": "IndexTTSNode",
+    "_meta": {
+      "title": "Index TTS - 小马过河音频生成"
+    }
+  },
+  "3": {
+    "inputs": {
+      "audio": [
+        "2",
+        0
+      ],
+      "filename_prefix": "小马过河_MP3",
+      "filename": "小马过河_最终版.mp3",
+      "quality": "320k"
+    },
+    "class_type": "SaveAudioMP3",
+    "_meta": {
+      "title": "Save Audio MP3 - 保存MP3格式"
+    }
+  }
+}

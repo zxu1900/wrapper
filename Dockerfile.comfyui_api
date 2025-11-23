@@ -1,0 +1,9 @@
+FROM n8n_video-comfyui_api:base
+
+WORKDIR /app
+
+COPY src/comfyui/api_server.py /app/api_server.py
+COPY src/comfyui/workflowv2 /app/workflowv2
+COPY src/config.py /app/config.py
+
+CMD ["python", "api_server.py"]
